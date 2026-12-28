@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Financial Buddy</title>
+<link href="https://fonts.googleapis.com/css2?family=Grandstander:wght@400;700;800&family=Tajawal:wght@400;700&display=swap" rel="stylesheet">
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{--bg:#0e0e1a;--card:#1a1a2e;--soft:#23233a;--primary:#7c5cff;--glow:#a78bfa;--green:#4caf7a;--red:#e55353;--text:#f0eef8;--dim:#a09db5;--line:#2e2e4a;--font:"Grandstander","Tajawal",system-ui,sans-serif}
+body{font-family:var(--font);background:var(--bg);color:var(--text);color-scheme:dark}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:var(--soft);border-radius:14px;padding:10px 14px;font-weight:700}
+[hidden]{display:none!important}
+#lock{height:100vh;height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px}
+#unlock{width:112px;height:112px;border-radius:50%;border:2px solid var(--primary);color:var(--glow)}
+#app{max-width:480px;margin:auto;height:100vh;height:100dvh;display:flex;flex-direction:column}
+header,nav,.row{display:flex;justify-content:space-between;align-items:center;gap:10px}
+header{padding:16px 18px}
+h1{font-size:22px}
+main{flex:1;overflow-y:auto;padding:4px 18px 24px}
+nav{padding:8px 12px calc(8px + env(safe-area-inset-bottom));background:var(--card)}
+nav button{flex:1;background:none;border:0;color:var(--dim)}
+nav button.on{background:var(--soft);color:var(--glow)}
+.item{width:100%;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 16px;margin-bottom:10px;text-align:start}
+.dim{color:var(--dim);font-size:13px}
+.plus{color:var(--green)}.minus{color:var(--red)}
+.big{font-size:36px;font-weight:800;text-align:center;margin:12px 0}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0}
+.grid .on{border-color:var(--primary);background:#2d2752}
+input{width:100%;padding:13px 16px;margin:6px 0;border-radius:14px;border:1px solid var(--line);background:var(--soft)}
+.main{background:var(--primary);width:100%;margin:6px 0}
+h2{font-size:16px;margin:18px 0 8px}
+dialog{margin:auto;width:min(92vw,400px);padding:20px;border-radius:22px;border:1px solid var(--line);background:var(--card);color:var(--text)}
+dialog::backdrop{background:#000a}
+:focus-visible{outline:2px solid var(--glow);outline-offset:2px}
+</style>
+</head>
+<body>
+<section id="lock">
+  <button id="unlock" aria-label="Unlock">
+    <svg width="60" height="60" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M4 9a9 9 0 0 1 16 0M5 19c1-2 1-4 1-7a6 6 0 0 1 12 0c0 3 0 5-1 8M9 21c1-3 0-6 0-9a3 3 0 0 1 6 0c0 4 0 7-1 10M12 12c0 4 0 6-1 8"/></svg>
+  </button>
+  <h1>Financial Buddy</h1>
+  <p class="dim">Tap to open</p>
+</section>
+
+<div id="app" hidden>
+  <header><h1>Financial Buddy</h1><button id="balance" title="Total balance" tabindex="-1">0</button><button data-act="lock" aria-label="Lock">🔒</button></header>
+  <main id="view"></main>
+  <nav>
+    <button data-act="tab" data-id="people">👥 People</button>
+    <button data-act="tab" data-id="expenses">📊 Expenses</button>
+    <button data-act="tab" data-id="report">📈 Report</button>
+  </nav>
+</div>
+
+<dialog id="dialog">
+  <form method="dialog" id="form">
+    <h2 id="formTitle"></h2>
+    <input id="first" required autocomplete="off">
+    <input id="second" placeholder="Description (optional)" autocomplete="off">
+    <button class="main" value="ok">Save</button>
+    <button value="cancel" formnovalidate style="width:100%">Cancel</button>
+  </form>
+</dialog>
+
+<script>
+'use strict';
+const KEY = 'financial_buddy_v1';
+const OLD_KEYS = ['grandmaster_finance_v1', 'grandmaster_finance'];
+const CATS = ['🍔 Food','☕ Coffee','🚕 Transport','📄 Bills','🛍️ Shopping','💊 Health','🎮 Fun','📦 Other'];
+const $ = id => document.getElementById(id);
+let data = { baseBalance: 0, people: [], expenses: [] };
+let tab = 'people', personId = null, category = null, mode = null, canSave = true;
+
+function load() {
+  try {
+    const raw = [KEY, ...OLD_KEYS].map(k => localStorage.getItem(k)).find(Boolean);
+    if (!raw) return;
+    const d = JSON.parse(raw);
+    data = {
+      baseBalance: Number(d.baseBalance) || 0,
+      people: (Array.isArray(d.people) ? d.people : []).map(p => ({ ...p, tx: Array.isArray(p.tx) ? p.tx : [] })),
+      expenses: Array.isArray(d.expenses) ? d.expenses : []
+    };
+  } catch (e) {
+    canSave = false; // never overwrite data that could not be read
+    alert('Saved data could not be read. Changes will not be saved.');
+  }
+}
+function save() {
+  if (!canSave) return;
+  try { localStorage.setItem(KEY, JSON.stringify(data)); }
+  catch (e) { alert('Could not save on this device.'); }
+}
+
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const day = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const round = n => Math.round(n * 100) / 100;
+const fmt = n => (round(n) || 0).toLocaleString('en-US');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const plus = t => t.type === 'deposit' || t.type === 'income';
+const sum = list => round(list.reduce((s, t) => s + (plus(t) ? t.amount : -t.amount), 0));
+const person = () => data.people.find(p => p.id === personId);
+
+function toNumber(text) {
+  const latin = text.trim()
+    .replace(/[٠-٩]/g, c => c.charCodeAt(0) - 1632)
+    .replace(/[۰-۹]/g, c => c.charCodeAt(0) - 1776)
+    .replace(/[,٫]/g, '.');
+  const n = Number(latin);
+  return Number.isFinite(n) ? round(n) : 0;
+}
+
+const rows = (list, act) => list.slice().reverse().map(t => `
+  <div class="item row">
+    <div><b dir="auto">${esc(t.desc || t.category)}</b><div class="dim">${esc(t.date)}</div></div>
+    <div><b class="${plus(t) ? 'plus' : 'minus'}">${plus(t) ? '+' : '−'}${fmt(t.amount)}</b>
+    <button data-act="${act}" data-id="${esc(t.id)}" aria-label="Delete">✕</button></div>
+  </div>`).join('') || '<p class="dim">Nothing here yet.</p>';
+
+function peopleView() {
+  const p = person();
+  if (p) return `
+    <div class="row"><button data-act="back">← Back</button><b dir="auto">${esc(p.name)}</b><button class="minus" data-act="delPerson">Delete</button></div>
+    <div class="big">${fmt(sum(p.tx))}</div>
+    <div class="grid"><button class="plus" data-act="form" data-id="deposit">+ Add</button><button class="minus" data-act="form" data-id="withdraw">− Spend</button></div>
+    <button class="main" data-act="link">${p.linked ? 'Unlink from total' : 'Link to total'}</button>
+    <h2>History</h2>${rows(p.tx, 'delTx')}`;
+  return `<button class="main" data-act="form" data-id="person">+ Add person</button>` +
+    (data.people.map(x => `
+      <button class="item row" data-act="open" data-id="${esc(x.id)}">
+        <span><b dir="auto">${esc(x.name)}</b><br><span class="dim">${x.linked ? '🔗 Linked' : 'Unlinked'}</span></span>
+        <b>${fmt(sum(x.tx))}</b>
+      </button>`).join('') || '<p class="dim">Add your first person to start.</p>');
+}
+
+function expensesView() {
+  return `<h2>Add expense</h2>
+    <div class="grid">${CATS.map(c => `<button class="${c === category ? 'on' : ''}" data-act="cat" data-id="${c}">${c}</button>`).join('')}</div>
+    <input id="expense" inputmode="decimal" placeholder="Expense amount">
+    <button class="main" data-act="expense">Add expense</button>
+    <input id="income" inputmode="decimal" placeholder="Income amount">
+    <button class="main" data-act="income">Add income</button>
+    <h2>Recent</h2>${rows(data.expenses, 'delExpense')}`;
+}
+
+function reportView() {
+  const now = new Date();
+  const week = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6);
+  const month = new Date(now.getFullYear(), now.getMonth(), 1);
+  return [['Today', now], ['Last 7 days', week], ['This month', month]].map(([name, from]) => {
+    const list = data.expenses.filter(e => e.date >= day(from) && e.date <= day(now));
+    const income = sum(list.filter(plus)), spent = -sum(list.filter(e => !plus(e)));
+    return `<div class="item"><h2>${name}</h2>
+      <div class="row">Income <b class="plus">+${fmt(income)}</b></div>
+      <div class="row">Expenses <b class="minus">−${fmt(spent)}</b></div>
+      <div class="row">Net <b>${fmt(income - spent)}</b></div></div>`;
+  }).join('');
+}
+
+function render() {
+  const linked = data.people.filter(p => p.linked).reduce((s, p) => s + sum(p.tx), 0);
+  $('balance').textContent = fmt(data.baseBalance + linked + sum(data.expenses));
+  $('view').innerHTML = { people: peopleView, expenses: expensesView, report: reportView }[tab]();
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.id === tab));
+}
+const commit = () => { save(); render(); };
+
+function openForm(type) {
+  mode = type;
+  $('form').reset();
+  $('formTitle').textContent = { person: 'Add person', deposit: 'Add to balance', withdraw: 'Spend from balance' }[type];
+  $('first').placeholder = type === 'person' ? 'Name' : 'Amount';
+  $('first').inputMode = type === 'person' ? 'text' : 'decimal';
+  $('second').hidden = type === 'person';
+  $('dialog').returnValue = '';
+  $('dialog').showModal();
+}
+
+$('form').addEventListener('submit', e => {
+  if (e.submitter && e.submitter.value === 'cancel') return;
+  e.preventDefault();
+  const value = $('first').value.trim();
+  if (mode === 'person') {
+    if (!value) return alert('Enter a name.');
+    data.people.push({ id: uid(), name: value, tx: [], linked: false });
+  } else {
+    const amount = toNumber(value);
+    if (amount <= 0) return alert('Enter a valid amount.');
+    person().tx.push({ id: uid(), amount, type: mode, date: day(), desc: $('second').value.trim() || (mode === 'deposit' ? 'Deposit' : 'Withdrawal') });
+  }
+  $('dialog').close();
+  commit();
+});
+
+function addEntry(type) {
+  const amount = toNumber($(type).value);
+  if (type === 'expense' && !category) return alert('Choose a category first.');
+  if (amount <= 0) return alert('Enter a valid amount.');
+  data.expenses.push({ id: uid(), type, amount, date: day(), category: type === 'income' ? 'Income' : category });
+  category = null;
+  commit();
+}
+
+document.addEventListener('click', e => {
+  const button = e.target.closest('[data-act]');
+  if (!button) return;
+  const { act, id } = button.dataset;
+  if (act.startsWith('del') && !confirm('Delete this? It cannot be undone.')) return;
+  switch (act) {
+    case 'tab': tab = id; personId = null; break;
+    case 'open': personId = id; break;
+    case 'back': personId = null; break;
+    case 'form': return openForm(id);
+    case 'link': person().linked = !person().linked; return commit();
+    case 'delPerson': data.people = data.people.filter(p => p.id !== personId); personId = null; return commit();
+    case 'delTx': person().tx = person().tx.filter(t => t.id !== id); return commit();
+    case 'delExpense': data.expenses = data.expenses.filter(t => t.id !== id); return commit();
+    case 'cat': {
+      category = id;
+      document.querySelectorAll('[data-act="cat"]').forEach(b => b.classList.toggle('on', b === button));
+      return; // keep typed amounts
+    }
+    case 'expense':
+    case 'income': return addEntry(act);
+    case 'lock': $('app').hidden = true; $('lock').hidden = false; return;
+  }
+  render();
+});
+
+$('unlock').addEventListener('click', () => {
+  $('lock').hidden = true;
+  $('app').hidden = false;
+  render();
+});
+
+load();
+</script>
+</body>
+</html>
