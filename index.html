@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -30,9 +29,11 @@ nav button.on{background:var(--soft);color:var(--glow)}
 .item{width:100%;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 16px;margin-bottom:10px;text-align:start}
 .dim{color:var(--dim);font-size:13px}
 .plus{color:var(--green)}.minus{color:var(--red)}
-.big{font-size:36px;font-weight:800;text-align:center;margin:12px 0}
+.big{font-size:32px;font-weight:800;text-align:center;margin:10px 0;line-height:1.3}
+.big .sub-bal{font-size:20px;color:var(--dim);display:block}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0}
 .grid .on{border-color:var(--primary);background:#2d2752}
+.icon-btn{padding:6px 10px;font-size:14px;border-radius:10px}
 input{width:100%;padding:13px 16px;margin:6px 0;border-radius:14px;border:1px solid var(--line);background:var(--soft)}
 .main{background:var(--primary);width:100%;margin:6px 0}
 h2{font-size:16px;margin:18px 0 8px}
@@ -63,6 +64,10 @@ dialog::backdrop{background:#000a}
 <dialog id="dialog">
   <form method="dialog" id="form">
     <h2 id="formTitle"></h2>
+    <div id="currWrap" class="grid" hidden>
+      <button type="button" data-act="dialogCurr" data-id="SYP" class="on">ليرة سورية</button>
+      <button type="button" data-act="dialogCurr" data-id="USD">دولار $</button>
+    </div>
     <input id="first" required autocomplete="off">
     <input id="second" placeholder="Description (optional)" autocomplete="off">
     <button class="main" value="ok">Save</button>
@@ -81,6 +86,7 @@ const HIDE_KEY = 'financial_buddy_hidden';
 let hidden = false;
 try { hidden = localStorage.getItem(HIDE_KEY) === '1'; } catch (e) {}
 let tab = 'people', personId = null, category = null, mode = null, canSave = true;
+let dialogCurr = 'SYP', expCurr = 'SYP';
 
 function load() {
   try {
@@ -89,11 +95,11 @@ function load() {
     const d = JSON.parse(raw);
     data = {
       baseBalance: Number(d.baseBalance) || 0,
-      people: (Array.isArray(d.people) ? d.people : []).map(p => ({ ...p, tx: Array.isArray(p.tx) ? p.tx : [] })),
+      people: (Array.isArray(d.people) ? d.people : []).map(p => ({ ...p, hidden: !!p.hidden, tx: Array.isArray(p.tx) ? p.tx : [] })),
       expenses: Array.isArray(d.expenses) ? d.expenses : []
     };
   } catch (e) {
-    canSave = false; // never overwrite data that could not be read
+    canSave = false;
     alert('Saved data could not be read. Changes will not be saved.');
   }
 }
@@ -106,57 +112,114 @@ function save() {
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const day = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const round = n => Math.round(n * 100) / 100;
-const fmt = n => (round(n) || 0).toLocaleString('en-US');
+const fmt = (n, curr = 'SYP') => (round(n) || 0).toLocaleString('en-US') + (curr === 'USD' ? '$' : '');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const plus = t => t.type === 'deposit' || t.type === 'income';
-const sum = list => round(list.reduce((s, t) => s + (plus(t) ? t.amount : -t.amount), 0));
+const isUSD = t => t.currency === 'USD';
+const sumBy = (list, curr) => round(list.filter(t => (curr === 'USD' ? isUSD(t) : !isUSD(t))).reduce((s, t) => s + (plus(t) ? t.amount : -t.amount), 0));
 const person = () => data.people.find(p => p.id === personId);
 
 function toNumber(text) {
-  const latin = text.trim()
+  const latin = String(text || '').trim()
     .replace(/[٠-٩]/g, c => c.charCodeAt(0) - 1632)
     .replace(/[۰-۹]/g, c => c.charCodeAt(0) - 1776);
-  const grouped = /^-?[1-9]\d{0,2}([,٬]\d{3})+([.٫]\d+)?$/.test(latin);
-  const n = Number((grouped ? latin.replace(/[,٬]/g, '') : latin).replace(/[,٫]/g, '.'));
+  const cleaned = latin.replace(/[,٬$\s]/g, '').replace(/٫/g, '.');
+  const n = Number(cleaned);
   return Number.isFinite(n) ? round(n) : 0;
+}
+
+// التنسيق التلقائي أثناء الكتابة (999,999,999)
+function formatLiveInput(el) {
+  let val = el.value
+    .replace(/[٠-٩]/g, c => c.charCodeAt(0) - 1632)
+    .replace(/[۰-۹]/g, c => c.charCodeAt(0) - 1776)
+    .replace(/[^\d.,-]/g, '');
+  const neg = val.startsWith('-') ? '-' : '';
+  val = val.replace(/-/g, '').replace(/,/g, '');
+  const parts = val.split('.');
+  let intPart = parts[0].replace(/^0+(?=\d)/, '');
+  if (intPart) intPart = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  el.value = neg + intPart + (parts.length > 1 ? '.' + parts.slice(1).join('').slice(0, 2) : '');
+}
+
+document.addEventListener('input', e => {
+  const el = e.target;
+  if (el.matches('#expense, #income') || (el.id === 'first' && mode !== 'person')) {
+    formatLiveInput(el);
+  }
+});
+
+function formatDual(syp, usd, isHidden = false) {
+  if (isHidden) return '••••••';
+  if (usd !== 0 && syp !== 0) return `${fmt(syp, 'SYP')}<span class="sub-bal">${fmt(usd, 'USD')}</span>`;
+  if (usd !== 0) return fmt(usd, 'USD');
+  return fmt(syp, 'SYP');
+}
+
+function formatDualInline(syp, usd, isHidden = false) {
+  if (isHidden) return '••••••';
+  if (usd !== 0 && syp !== 0) return `${fmt(syp, 'SYP')} | ${fmt(usd, 'USD')}`;
+  if (usd !== 0) return fmt(usd, 'USD');
+  return fmt(syp, 'SYP');
 }
 
 const rows = (list, act) => list.slice().reverse().map(t => `
   <div class="item row">
     <div><b dir="auto">${esc(t.desc || t.category)}</b><div class="dim">${esc(t.date)}</div></div>
-    <div><b class="${plus(t) ? 'plus' : 'minus'}">${plus(t) ? '+' : '−'}${fmt(t.amount)}</b>
+    <div><b class="${plus(t) ? 'plus' : 'minus'}" dir="ltr">${plus(t) ? '+' : '−'}${fmt(t.amount, t.currency || 'SYP')}</b>
     <button data-act="${act}" data-id="${esc(t.id)}" aria-label="Delete">✕</button></div>
   </div>`).join('') || '<p class="dim">Nothing here yet.</p>';
 
 function peopleView() {
   const p = person();
-  if (p) return `
-    <div class="row"><button data-act="back">← Back</button><b dir="auto">${esc(p.name)}</b><button class="minus" data-act="delPerson">Delete</button></div>
-    <div class="big">${fmt(sum(p.tx))}</div>
-    <div class="grid"><button class="plus" data-act="form" data-id="deposit">+ Add</button><button class="minus" data-act="form" data-id="withdraw">− Spend</button></div>
-    <button class="main" data-act="link">${p.linked ? 'Unlink from total' : 'Link to total'}</button>
-    <h2>History</h2>${rows(p.tx, 'delTx')}`;
-  const total = data.baseBalance + data.people.filter(x => x.linked).reduce((s, x) => s + sum(x.tx), 0) + sum(data.expenses);
-  const show = n => hidden ? '••••••' : fmt(n);
+  if (p) {
+    const pSyp = sumBy(p.tx, 'SYP'), pUsd = sumBy(p.tx, 'USD');
+    return `
+      <div class="row"><button data-act="back">← Back</button><b dir="auto">${esc(p.name)}</b><button class="minus" data-act="delPerson">Delete</button></div>
+      <div class="big" dir="ltr">${formatDual(pSyp, pUsd, p.hidden)}</div>
+      <div class="grid">
+        <button data-act="eyePerson" data-id="${esc(p.id)}">${p.hidden ? '👁️ Show' : '🙈 Hide'}</button>
+        <button class="main" style="margin:0" data-act="link">${p.linked ? 'Unlink' : 'Link to total'}</button>
+      </div>
+      <div class="grid"><button class="plus" data-act="form" data-id="deposit">+ Add</button><button class="minus" data-act="form" data-id="withdraw">− Spend</button></div>
+      <h2>History</h2>${rows(p.tx, 'delTx')}`;
+  }
+
+  const totalSyp = data.baseBalance + data.people.filter(x => x.linked).reduce((s, x) => s + sumBy(x.tx, 'SYP'), 0) + sumBy(data.expenses, 'SYP');
+  const totalUsd = data.people.filter(x => x.linked).reduce((s, x) => s + sumBy(x.tx, 'USD'), 0) + sumBy(data.expenses, 'USD');
+  const showBase = n => hidden ? '••••••' : fmt(n, 'SYP');
+
   return `<div class="item" style="text-align:center">
     <span class="dim">Total balance</span>
-    <div class="big" dir="ltr">${show(total)}</div>
-    <p class="dim">Base balance: ${show(data.baseBalance)}</p>
+    <div class="big" dir="ltr">${formatDual(totalSyp, totalUsd, hidden)}</div>
+    <p class="dim">Base balance: ${showBase(data.baseBalance)}</p>
     <div class="grid"><button data-act="eye">${hidden ? '👁️ Show' : '🙈 Hide'}</button><button data-act="form" data-id="base">✏️ Edit base</button></div>
   </div><button class="main" data-act="form" data-id="person">+ Add person</button>` +
-    (data.people.map(x => `
-      <button class="item row" data-act="open" data-id="${esc(x.id)}">
-        <span><b dir="auto">${esc(x.name)}</b><br><span class="dim">${x.linked ? '🔗 Linked' : 'Unlinked'}</span></span>
-        <b>${fmt(sum(x.tx))}</b>
-      </button>`).join('') || '<p class="dim">Add your first person to start.</p>');
+    (data.people.map(x => {
+      const syp = sumBy(x.tx, 'SYP'), usd = sumBy(x.tx, 'USD');
+      return `
+      <div class="item row">
+        <div style="flex:1;cursor:pointer" data-act="open" data-id="${esc(x.id)}">
+          <b dir="auto">${esc(x.name)}</b><br><span class="dim">${x.linked ? '🔗 Linked' : 'Unlinked'}</span>
+        </div>
+        <div class="row" style="gap:8px">
+          <b dir="ltr" style="cursor:pointer" data-act="open" data-id="${esc(x.id)}">${formatDualInline(syp, usd, x.hidden)}</b>
+          <button class="icon-btn" data-act="eyePerson" data-id="${esc(x.id)}" aria-label="Hide or show">${x.hidden ? '👁️' : '🙈'}</button>
+        </div>
+      </div>`;
+    }).join('') || '<p class="dim">Add your first person to start.</p>');
 }
 
 function expensesView() {
   return `<h2>Add expense</h2>
     <div class="grid">${CATS.map(c => `<button class="${c === category ? 'on' : ''}" data-act="cat" data-id="${c}">${c}</button>`).join('')}</div>
-    <input id="expense" inputmode="decimal" placeholder="Expense amount">
+    <div class="grid">
+      <button type="button" data-act="expCurr" data-id="SYP" class="${expCurr === 'SYP' ? 'on' : ''}">ليرة سورية</button>
+      <button type="button" data-act="expCurr" data-id="USD" class="${expCurr === 'USD' ? 'on' : ''}">دولار $</button>
+    </div>
+    <input id="expense" inputmode="decimal" placeholder="Expense amount (${expCurr === 'USD' ? '$' : 'SYP'})">
     <button class="main" data-act="expense">Add expense</button>
-    <input id="income" inputmode="decimal" placeholder="Income amount">
+    <input id="income" inputmode="decimal" placeholder="Income amount (${expCurr === 'USD' ? '$' : 'SYP'})">
     <button class="main" data-act="income">Add income</button>
     <h2>Recent</h2>${rows(data.expenses, 'delExpense')}`;
 }
@@ -167,11 +230,12 @@ function reportView() {
   const month = new Date(now.getFullYear(), now.getMonth(), 1);
   return [['Today', now], ['Last 7 days', week], ['This month', month]].map(([name, from]) => {
     const list = data.expenses.filter(e => e.date >= day(from) && e.date <= day(now));
-    const income = sum(list.filter(plus)), spent = -sum(list.filter(e => !plus(e)));
+    const incSyp = sumBy(list.filter(plus), 'SYP'), spSyp = -sumBy(list.filter(e => !plus(e)), 'SYP');
+    const incUsd = sumBy(list.filter(plus), 'USD'), spUsd = -sumBy(list.filter(e => !plus(e)), 'USD');
     return `<div class="item"><h2>${name}</h2>
-      <div class="row">Income <b class="plus">+${fmt(income)}</b></div>
-      <div class="row">Expenses <b class="minus">−${fmt(spent)}</b></div>
-      <div class="row">Net <b>${fmt(income - spent)}</b></div></div>`;
+      <div class="row">Income <b class="plus" dir="ltr">+${formatDualInline(incSyp, incUsd)}</b></div>
+      <div class="row">Expenses <b class="minus" dir="ltr">−${formatDualInline(spSyp, spUsd)}</b></div>
+      <div class="row">Net <b dir="ltr">${formatDualInline(incSyp - spSyp, incUsd - spUsd)}</b></div></div>`;
   }).join('');
 }
 
@@ -181,13 +245,28 @@ function render() {
 }
 const commit = () => { save(); render(); };
 
+function updateDialogCurrUI() {
+  document.querySelectorAll('[data-act="dialogCurr"]').forEach(b => b.classList.toggle('on', b.dataset.id === dialogCurr));
+  if (mode === 'deposit' || mode === 'withdraw') {
+    $('first').placeholder = `Amount (${dialogCurr === 'USD' ? '$' : 'SYP'})`;
+  }
+}
+
 function openForm(type) {
   mode = type;
   $('form').reset();
   $('formTitle').textContent = { base: 'Base balance', person: 'Add person', deposit: 'Add to balance', withdraw: 'Spend from balance' }[type];
-  $('first').placeholder = type === 'person' ? 'Name' : 'Amount';
-  if (type === 'base' && !hidden) $('first').value = data.baseBalance;
-  $('first').inputMode = type === 'person' || type === 'base' ? 'text' : 'decimal';
+  $('currWrap').hidden = !(type === 'deposit' || type === 'withdraw');
+  if (type === 'deposit' || type === 'withdraw') {
+    dialogCurr = 'SYP';
+    updateDialogCurrUI();
+  }
+  $('first').placeholder = type === 'person' ? 'Name' : (type === 'base' ? 'Amount (SYP)' : `Amount (${dialogCurr === 'USD' ? '$' : 'SYP'})`);
+  if (type === 'base' && !hidden) {
+    $('first').value = data.baseBalance;
+    formatLiveInput($('first'));
+  }
+  $('first').inputMode = type === 'person' ? 'text' : 'decimal';
   $('second').hidden = type === 'person' || type === 'base';
   $('dialog').returnValue = '';
   $('dialog').showModal();
@@ -199,15 +278,22 @@ $('form').addEventListener('submit', e => {
   const value = $('first').value.trim();
   if (mode === 'person') {
     if (!value) return alert('Enter a name.');
-    data.people.push({ id: uid(), name: value, tx: [], linked: false });
+    data.people.push({ id: uid(), name: value, tx: [], linked: false, hidden: false });
   } else if (mode === 'base') {
     const amount = toNumber(value);
-    if (amount === 0 && !/^-?[0٠۰.,٫]+$/.test(value)) return alert('Enter a valid amount.');
+    if (amount === 0 && !/^-?[0٠۰.,٬]+$/.test(value)) return alert('Enter a valid amount.');
     data.baseBalance = amount;
   } else {
     const amount = toNumber(value);
     if (amount <= 0) return alert('Enter a valid amount.');
-    person().tx.push({ id: uid(), amount, type: mode, date: day(), desc: $('second').value.trim() || (mode === 'deposit' ? 'Deposit' : 'Withdrawal') });
+    person().tx.push({
+      id: uid(),
+      amount,
+      currency: dialogCurr,
+      type: mode,
+      date: day(),
+      desc: $('second').value.trim() || (mode === 'deposit' ? 'Deposit' : 'Withdrawal')
+    });
   }
   $('dialog').close();
   commit();
@@ -217,7 +303,14 @@ function addEntry(type) {
   const amount = toNumber($(type).value);
   if (type === 'expense' && !category) return alert('Choose a category first.');
   if (amount <= 0) return alert('Enter a valid amount.');
-  data.expenses.push({ id: uid(), type, amount, date: day(), category: type === 'income' ? 'Income' : category });
+  data.expenses.push({
+    id: uid(),
+    type,
+    amount,
+    currency: expCurr,
+    date: day(),
+    category: type === 'income' ? 'Income' : category
+  });
   category = null;
   commit();
 }
@@ -232,15 +325,28 @@ document.addEventListener('click', e => {
     case 'open': personId = id; break;
     case 'back': personId = null; break;
     case 'form': return openForm(id);
+    case 'dialogCurr': dialogCurr = id; updateDialogCurrUI(); return;
+    case 'expCurr': {
+      expCurr = id;
+      document.querySelectorAll('[data-act="expCurr"]').forEach(b => b.classList.toggle('on', b === button));
+      if ($('expense')) $('expense').placeholder = `Expense amount (${expCurr === 'USD' ? '$' : 'SYP'})`;
+      if ($('income')) $('income').placeholder = `Income amount (${expCurr === 'USD' ? '$' : 'SYP'})`;
+      return;
+    }
     case 'eye': hidden = !hidden; try { localStorage.setItem(HIDE_KEY, hidden ? '1' : '0'); } catch (e) {} break;
+    case 'eyePerson': {
+      const target = data.people.find(x => x.id === id);
+      if (target) target.hidden = !target.hidden;
+      return commit();
+    }
     case 'link': person().linked = !person().linked; return commit();
     case 'delPerson': data.people = data.people.filter(p => p.id !== personId); personId = null; return commit();
     case 'delTx': person().tx = person().tx.filter(t => t.id !== id); return commit();
-    case 'delExpense': data.expenses = data.expenses.filter(t => t.id !== id); return commit();
+    case 'delExpense': data.expenses = data.expenses.filter(e => e.id !== id); return commit();
     case 'cat': {
       category = id;
       document.querySelectorAll('[data-act="cat"]').forEach(b => b.classList.toggle('on', b === button));
-      return; // keep typed amounts
+      return;
     }
     case 'expense':
     case 'income': return addEntry(act);
@@ -260,3 +366,4 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catc
 </script>
 </body>
 </html>
+```[cite: 1]
