@@ -1,0 +1,857 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>Financial Buddy · Personal Ledger</title>
+  <link href="https://fonts.googleapis.com/css2?family=Grandstander:wght@400;500;600;700;800&family=Tajawal:wght@400;500;700&display=swap" rel="stylesheet">
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    :root {
+      --bg: #0e0e1a;
+      --surface: #1a1a2e;
+      --surface-light: #23233a;
+      --primary: #7c5cff;
+      --primary-glow: #a78bfa;
+      --accent: #ffb74d;
+      --green: #4caf7a;
+      --red: #e55353;
+      --text: #f0eef8;
+      --text-dim: #a09db5;
+      --border: #2e2e4a;
+      --radius: 20px;
+      --font: "Grandstander", system-ui, sans-serif;
+    }
+
+    html[lang="ar"] body {
+      font-family: "Tajawal", "Grandstander", system-ui, sans-serif;
+    }
+
+    body {
+      font-family: var(--font);
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100dvh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      user-select: none;
+      touch-action: manipulation;
+    }
+
+    /* ===== LOCK SCREEN ===== */
+    #lockScreen {
+      position: fixed;
+      inset: 0;
+      z-index: 1000;
+      background: radial-gradient(circle at 30% 30%, #1e1b3a, #0a0a12);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 30px;
+      padding: 30px;
+      transition: opacity 0.45s ease, visibility 0.45s ease;
+    }
+
+    #lockScreen.unlocked {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+
+    .fingerprint-icon {
+      width: 110px;
+      height: 110px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #2a2550, #1a1530);
+      border: 2px solid var(--primary);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 60px;
+      color: var(--primary-glow);
+      cursor: pointer;
+      transition: transform 0.2s, box-shadow 0.3s;
+      box-shadow: 0 0 40px rgba(124, 92, 255, 0.25);
+      animation: pulse 2s infinite;
+    }
+
+    .fingerprint-icon:active { transform: scale(0.92); }
+
+    @keyframes pulse {
+      0%, 100% { box-shadow: 0 0 40px rgba(124, 92, 255, 0.25); }
+      50% { box-shadow: 0 0 70px rgba(124, 92, 255, 0.55); }
+    }
+
+    .lock-title { font-size: 28px; font-weight: 800; letter-spacing: 0.5px; }
+    .lock-sub { font-size: 14px; color: var(--text-dim); font-style: italic; }
+
+    /* ===== APP CONTAINER ===== */
+    #app {
+      width: 100%;
+      height: 100dvh;
+      max-width: 480px;
+      margin: 0 auto;
+      display: none;
+      flex-direction: column;
+      background: var(--bg);
+      position: relative;
+      overflow: hidden;
+    }
+
+    #app.unlocked { display: flex; }
+
+    /* ===== HEADER ===== */
+    .header {
+      padding: 18px 22px 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+
+    .header h1 { font-size: 22px; font-weight: 800; letter-spacing: 0.4px; }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .header .balance-badge {
+      background: var(--surface-light);
+      border-radius: 14px;
+      padding: 6px 14px;
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--primary-glow);
+      border: 1px solid var(--border);
+    }
+
+    .lock-btn {
+      background: var(--surface-light);
+      border: 1px solid var(--border);
+      color: var(--text-dim);
+      border-radius: 12px;
+      padding: 6px 10px;
+      font-size: 14px;
+      cursor: pointer;
+    }
+
+    /* ===== MAIN SCROLL AREA ===== */
+    .main-scroll {
+      flex: 1;
+      overflow-y: auto;
+      padding: 8px 18px 105px;
+      scroll-behavior: smooth;
+    }
+
+    .main-scroll::-webkit-scrollbar { width: 3px; }
+    .main-scroll::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+    /* ===== CARDS ===== */
+    .card {
+      background: var(--surface);
+      border-radius: var(--radius);
+      padding: 18px 20px;
+      margin-bottom: 14px;
+      border: 1px solid var(--border);
+      transition: transform 0.15s;
+      cursor: pointer;
+    }
+
+    .card:active { transform: scale(0.985); }
+
+    .card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 6px;
+    }
+
+    .card-header .name { font-size: 20px; font-weight: 700; }
+    .card-header .amount { font-size: 20px; font-weight: 700; color: var(--primary-glow); }
+    .card-header .amount.linked { color: var(--green); }
+
+    .card-sub {
+      font-size: 13px;
+      color: var(--text-dim);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .link-badge {
+      font-size: 11px;
+      padding: 2px 10px;
+      border-radius: 20px;
+      background: var(--primary);
+      color: #fff;
+      font-weight: 700;
+    }
+
+    .link-badge.unlinked {
+      background: var(--surface-light);
+      color: var(--text-dim);
+      border: 1px solid var(--border);
+    }
+
+    /* ===== BUTTONS ===== */
+    .btn {
+      font-family: var(--font);
+      font-weight: 700;
+      font-size: 16px;
+      padding: 14px 24px;
+      border-radius: 16px;
+      border: none;
+      cursor: pointer;
+      transition: background 0.2s, transform 0.1s;
+    }
+
+    .btn:active { transform: scale(0.96); }
+    .btn-primary { background: var(--primary); color: #fff; box-shadow: 0 4px 20px rgba(124, 92, 255, 0.35); }
+    .btn-outline { background: transparent; color: var(--primary-glow); border: 2px solid var(--primary); }
+    .btn-green { background: var(--green); color: #0e0e1a; }
+    .btn-red { background: var(--red); color: #fff; }
+    .btn-sm { font-size: 13px; padding: 8px 14px; border-radius: 12px; }
+    .btn-block { width: 100%; display: block; }
+
+    /* ===== FORM INPUTS ===== */
+    .input-group { margin-bottom: 14px; }
+    .input-group label { display: block; font-size: 13px; color: var(--text-dim); margin-bottom: 6px; font-weight: 700; }
+
+    .input-field {
+      width: 100%;
+      padding: 14px 18px;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      background: var(--surface-light);
+      color: var(--text);
+      font-family: var(--font);
+      font-size: 16px;
+      font-weight: 600;
+      outline: none;
+    }
+
+    .input-field:focus { border-color: var(--primary); }
+    .input-field::placeholder { color: var(--text-dim); font-weight: 400; font-style: italic; }
+
+    /* ===== FAB ===== */
+    .fab {
+      position: fixed;
+      bottom: 78px;
+      right: 50%;
+      transform: translateX(50%);
+      background: var(--primary);
+      color: #fff;
+      border: none;
+      width: 56px;
+      height: 56px;
+      border-radius: 50%;
+      font-size: 30px;
+      font-weight: 700;
+      cursor: pointer;
+      box-shadow: 0 6px 30px rgba(124, 92, 255, 0.5);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 20;
+      font-family: var(--font);
+    }
+
+    .fab:active { transform: translateX(50%) scale(0.9); }
+
+    /* ===== PERSON DETAIL VIEW ===== */
+    .detail-header { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
+    .detail-header h2 { font-size: 24px; font-weight: 800; flex: 1; }
+
+    .back-btn {
+      background: var(--surface-light);
+      border: 1px solid var(--border);
+      color: var(--text);
+      width: 42px;
+      height: 42px;
+      border-radius: 12px;
+      font-size: 20px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      font-family: var(--font);
+    }
+
+    .balance-box {
+      background: var(--surface-light);
+      border-radius: var(--radius);
+      padding: 20px;
+      text-align: center;
+      margin-bottom: 18px;
+      border: 1px solid var(--border);
+    }
+
+    .balance-box .label { font-size: 13px; color: var(--text-dim); margin-bottom: 4px; }
+    .balance-box .value { font-size: 36px; font-weight: 800; color: var(--primary-glow); }
+    .balance-box .value.positive { color: var(--green); }
+    .balance-box .value.negative { color: var(--red); }
+
+    .action-row { display: flex; gap: 12px; margin-bottom: 14px; }
+    .action-row .btn { flex: 1; }
+
+    .tx-item {
+      background: var(--surface-light);
+      border-radius: 14px;
+      padding: 12px 16px;
+      margin-bottom: 8px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      border-left: 4px solid transparent;
+    }
+
+    .tx-item.deposit { border-left-color: var(--green); }
+    .tx-item.withdraw { border-left-color: var(--red); }
+    .tx-item .desc { font-size: 14px; font-weight: 700; }
+    .tx-item .date { font-size: 11px; color: var(--text-dim); margin-top: 2px; }
+    .tx-item .amount { font-size: 16px; font-weight: 700; }
+    .tx-item .amount.pos { color: var(--green); }
+    .tx-item .amount.neg { color: var(--red); }
+
+    .tx-del {
+      background: none;
+      border: none;
+      color: var(--text-dim);
+      font-size: 15px;
+      cursor: pointer;
+      padding: 4px 6px;
+    }
+
+    /* ===== EXPENSE CATEGORY GRID ===== */
+    .cat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 20px; }
+
+    .cat-card {
+      background: var(--surface-light);
+      border-radius: 16px;
+      padding: 18px 14px;
+      text-align: center;
+      cursor: pointer;
+      border: 2px solid transparent;
+      font-weight: 700;
+      font-size: 17px;
+    }
+
+    .cat-card.selected { border-color: var(--primary); background: rgba(124, 92, 255, 0.12); }
+    .cat-card .emoji { font-size: 30px; display: block; margin-bottom: 6px; }
+
+    /* ===== REPORT SUMMARY ===== */
+    .report-box { background: var(--surface-light); border-radius: 16px; padding: 16px 18px; margin-bottom: 14px; }
+    .report-box .row { display: flex; justify-content: space-between; padding: 6px 0; font-size: 15px; }
+    .report-box .row .lbl { color: var(--text-dim); }
+    .report-box .row .val { font-weight: 700; }
+    .report-box .row .val.green { color: var(--green); }
+    .report-box .row .val.red { color: var(--red); }
+
+    /* ===== TAB BAR ===== */
+    .tab-bar {
+      position: fixed;
+      bottom: 0;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 100%;
+      max-width: 480px;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: space-around;
+      padding: 8px 0 calc(12px + env(safe-area-inset-bottom));
+      z-index: 10;
+    }
+
+    .tab {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+      background: none;
+      border: none;
+      color: var(--text-dim);
+      font-family: var(--font);
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      padding: 4px 12px;
+      border-radius: 12px;
+    }
+
+    .tab.active { color: var(--primary-glow); background: rgba(124, 92, 255, 0.1); }
+    .tab .icon { font-size: 22px; }
+
+    /* ===== MODAL ===== */
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.65);
+      backdrop-filter: blur(6px);
+      z-index: 100;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+
+    .modal-overlay.active { display: flex; }
+
+    .modal {
+      background: var(--surface);
+      border-radius: 24px;
+      padding: 26px 22px;
+      width: 100%;
+      max-width: 400px;
+      border: 1px solid var(--border);
+      max-height: 85dvh;
+      overflow-y: auto;
+    }
+
+    .modal h3 { font-size: 22px; font-weight: 800; margin-bottom: 18px; text-align: center; }
+
+    .empty-state { text-align: center; padding: 60px 20px; color: var(--text-dim); font-style: italic; font-size: 16px; }
+    .section-title { font-size: 15px; font-weight: 700; color: var(--text-dim); margin: 18px 0 10px; }
+    .mt-8 { margin-top: 8px; }
+    .mt-16 { margin-top: 16px; }
+  </style>
+</head>
+<body>
+
+  <div id="lockScreen">
+    <div class="fingerprint-icon" id="fpBtn" role="button" aria-label="Unlock">🖒</div>
+    <div class="lock-title">Financial Buddy</div>
+    <div class="lock-sub">tap the fingerprint to unlock</div>
+  </div>
+
+  <div id="app">
+    <div class="header">
+      <h1 id="headerTitle">Financial Buddy</h1>
+      <div class="header-actions">
+        <div class="balance-badge" id="headerBalance">0</div>
+        <button class="lock-btn" id="lockBtn" title="Lock">🔒</button>
+      </div>
+    </div>
+
+    <div class="main-scroll" id="mainScroll"></div>
+
+    <div class="tab-bar" id="tabBar">
+      <button class="tab active" data-tab="people">
+        <span class="icon">👥</span>
+        <span>People</span>
+      </button>
+      <button class="tab" data-tab="expenses">
+        <span class="icon">📊</span>
+        <span>Expenses</span>
+      </button>
+      <button class="tab" data-tab="report">
+        <span class="icon">📈</span>
+        <span>Report</span>
+      </button>
+    </div>
+
+    <button class="fab" id="fabBtn" aria-label="Add">+</button>
+  </div>
+
+  <div class="modal-overlay" id="modalOverlay">
+    <div class="modal" id="modalContent"></div>
+  </div>
+
+  <script>
+    const STORAGE_KEY = 'financial_buddy_v1';
+
+    const state = {
+      baseBalance: 0,
+      globalBalance: 0,
+      people: [],
+      expenses: [],
+      currentTab: 'people',
+      currentPersonId: null,
+      modalType: null,
+      selectedCategory: null,
+      detailView: false,
+    };
+
+    function save() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({
+          baseBalance: state.baseBalance,
+          people: state.people,
+          expenses: state.expenses,
+        }));
+      } catch (_) {}
+    }
+
+    function load() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return;
+        const d = JSON.parse(raw);
+        state.baseBalance = Number(d.baseBalance) || 0;
+        state.people = Array.isArray(d.people) ? d.people : [];
+        state.expenses = Array.isArray(d.expenses) ? d.expenses : [];
+      } catch (_) {}
+    }
+
+    function uid() {
+      return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+    }
+
+    function today() {
+      return new Date().toISOString().slice(0, 10);
+    }
+
+    function formatNum(n) {
+      return Number(n || 0).toLocaleString('en-US');
+    }
+
+    function personTotal(person) {
+      return (person.tx || []).reduce((sum, t) => sum + (t.type === 'deposit' ? t.amount : -t.amount), 0);
+    }
+
+    function recalcGlobal() {
+      let total = state.baseBalance;
+      state.people.forEach(p => {
+        if (p.linked) total += personTotal(p);
+      });
+      state.expenses.forEach(e => {
+        total += (e.type === 'income' ? e.amount : -e.amount);
+      });
+      state.globalBalance = total;
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"]/g, m => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'
+      }[m]));
+    }
+
+    function render() {
+      recalcGlobal();
+      const el = document.getElementById('mainScroll');
+      const headerTitle = document.getElementById('headerTitle');
+      const headerBalance = document.getElementById('headerBalance');
+      const fab = document.getElementById('fabBtn');
+
+      headerBalance.textContent = formatNum(state.globalBalance);
+
+      if (state.detailView && state.currentPersonId) {
+        headerTitle.textContent = 'Person';
+        fab.style.display = 'none';
+        renderPersonDetail(el);
+      } else {
+        fab.style.display = state.currentTab === 'people' ? 'flex' : 'none';
+        if (state.currentTab === 'people') {
+          headerTitle.textContent = 'People';
+          renderPeople(el);
+        } else if (state.currentTab === 'expenses') {
+          headerTitle.textContent = 'Expenses';
+          renderExpenses(el);
+        } else {
+          headerTitle.textContent = 'Report';
+          renderReport(el);
+        }
+      }
+
+      document.querySelectorAll('.tab').forEach(t => {
+        t.classList.toggle('active', t.dataset.tab === state.currentTab);
+      });
+
+      save();
+    }
+
+    function renderPeople(el) {
+      if (!state.people.length) {
+        el.innerHTML = `<div class="empty-state">No people yet.<br>Tap + to add someone.</div>`;
+        return;
+      }
+
+      el.innerHTML = state.people.map(p => {
+        const total = personTotal(p);
+        return `
+          <div class="card" onclick="openPerson('${p.id}')">
+            <div class="card-header">
+              <span class="name">${escapeHtml(p.name)}</span>
+              <span class="amount ${p.linked ? 'linked' : ''}">${formatNum(total)}</span>
+            </div>
+            <div class="card-sub">
+              <span>${p.tx.length} transaction${p.tx.length !== 1 ? 's' : ''}</span>
+              <span class="link-badge ${p.linked ? '' : 'unlinked'}">${p.linked ? '🔗 Linked' : 'Unlinked'}</span>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderPersonDetail(el) {
+      const p = state.people.find(x => x.id === state.currentPersonId);
+      if (!p) { state.detailView = false; render(); return; }
+
+      const total = personTotal(p);
+      const txHtml = p.tx.length
+        ? [...p.tx].reverse().map(t => {
+            const isDep = t.type === 'deposit';
+            return `
+              <div class="tx-item ${isDep ? 'deposit' : 'withdraw'}">
+                <div>
+                  <div class="desc">${escapeHtml(t.desc || '—')}</div>
+                  <div class="date">${escapeHtml(t.date || '')}</div>
+                </div>
+                <div style="display:flex;align-items:center;gap:8px;">
+                  <span class="amount ${isDep ? 'pos' : 'neg'}">${isDep ? '+' : '-'}${formatNum(t.amount)}</span>
+                  <button class="tx-del" onclick="deletePersonTx('${p.id}','${t.id}')" title="Delete">✕</button>
+                </div>
+              </div>
+            `;
+          }).join('')
+        : `<div class="empty-state" style="padding:20px;">No transactions yet.</div>`;
+
+      el.innerHTML = `
+        <div class="detail-header">
+          <button class="back-btn" onclick="closePerson()">←</button>
+          <h2>${escapeHtml(p.name)}</h2>
+          <button class="btn btn-red btn-sm" onclick="deletePerson('${p.id}')">Delete</button>
+        </div>
+        <div class="balance-box">
+          <div class="label">Current Balance</div>
+          <div class="value ${total > 0 ? 'positive' : total < 0 ? 'negative' : ''}">${formatNum(total)}</div>
+        </div>
+        <div class="action-row">
+          <button class="btn btn-green btn-sm" onclick="openTxModal('deposit')">+ Add to Balance</button>
+          <button class="btn btn-red btn-sm" onclick="openTxModal('withdraw')">− Spend from Balance</button>
+        </div>
+        <div class="action-row">
+          <button class="btn ${p.linked ? 'btn-outline' : 'btn-primary'} btn-sm btn-block" onclick="toggleLink('${p.id}')">
+            ${p.linked ? '🔓 Unlink from Global' : '🔗 Link to Global'}
+          </button>
+        </div>
+        <div class="section-title">Transaction History</div>
+        <div>${txHtml}</div>
+      `;
+    }
+
+    function renderExpenses(el) {
+      const cats = [
+        { name: 'Food', emoji: '🍔' },
+        { name: 'Coffee', emoji: '☕' },
+        { name: 'Transport', emoji: '🚕' },
+        { name: 'Bills', emoji: '📄' },
+        { name: 'Shopping', emoji: '🛍️' },
+        { name: 'Health', emoji: '💊' },
+        { name: 'Fun', emoji: '🎮' },
+        { name: 'Other', emoji: '📦' },
+      ];
+
+      const catsHtml = cats.map(c => `
+        <div class="cat-card ${state.selectedCategory === c.name ? 'selected' : ''}" onclick="selectCategory('${c.name}')">
+          <span class="emoji">${c.emoji}</span>${c.name}
+        </div>
+      `).join('');
+
+      const txHtml = state.expenses.length
+        ? [...state.expenses].reverse().map(e => {
+            const isInc = e.type === 'income';
+            return `
+              <div class="tx-item ${isInc ? 'deposit' : 'withdraw'}">
+                <div>
+                  <div class="desc">${escapeHtml(e.category)}</div>
+                  <div class="date">${escapeHtml(e.date)}</div>
+                </div>
+                <div style="display:flex;align-items:center;gap:8px;">
+                  <span class="amount ${isInc ? 'pos' : 'neg'}">${isInc ? '+' : '-'}${formatNum(e.amount)}</span>
+                  <button class="tx-del" onclick="deleteExpense('${e.id}')" title="Delete">✕</button>
+                </div>
+              </div>
+            `;
+          }).join('')
+        : `<div class="empty-state" style="padding:20px;">No expenses or income yet.</div>`;
+
+      el.innerHTML = `
+        <div class="section-title">Add Expense</div>
+        <div class="cat-grid">${catsHtml}</div>
+        <div class="input-group">
+          <label>Amount</label>
+          <input class="input-field" id="expenseAmount" type="number" step="any" placeholder="0" inputmode="decimal">
+        </div>
+        <button class="btn btn-primary btn-block" onclick="addExpense()">Add Expense</button>
+        <div class="section-title mt-16">Add Income</div>
+        <div class="input-group">
+          <label>Income Amount</label>
+          <input class="input-field" id="incomeAmount" type="number" step="any" placeholder="0" inputmode="decimal">
+        </div>
+        <button class="btn btn-green btn-block" onclick="addIncome()">Add Income</button>
+        <div class="section-title mt-16">Recent Transactions</div>
+        <div>${txHtml}</div>
+      `;
+    }
+
+    function renderReport(el) {
+      const now = new Date();
+      const todayStr = now.toISOString().slice(0, 10);
+      const weekAgo = new Date(now);
+      weekAgo.setDate(now.getDate() - 7);
+      const weekStr = weekAgo.toISOString().slice(0, 10);
+      const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().slice(0, 10);
+
+      const sumRange = fn => state.expenses.reduce((acc, e) => {
+        if (!fn(e.date)) return acc;
+        if (e.type === 'income') acc.inc += e.amount;
+        else acc.exp += e.amount;
+        return acc;
+      }, { exp: 0, inc: 0 });
+
+      const box = (label, d) => `
+        <div class="report-box">
+          <div class="row"><span class="lbl">${label} — Expenses</span><span class="val red">−${formatNum(d.exp)}</span></div>
+          <div class="row"><span class="lbl">${label} — Income</span><span class="val green">+${formatNum(d.inc)}</span></div>
+          <div class="row"><span class="lbl">${label} — Net</span><span class="val ${d.inc - d.exp >= 0 ? 'green' : 'red'}">${formatNum(d.inc - d.exp)}</span></div>
+        </div>
+      `;
+
+      el.innerHTML = `
+        <div class="section-title">Summary</div>
+        ${box('Today', sumRange(d => d === todayStr))}
+        ${box('This Week', sumRange(d => d >= weekStr))}
+        ${box('This Month', sumRange(d => d >= monthStart))}
+      `;
+    }
+
+    window.openPerson = id => { state.currentPersonId = id; state.detailView = true; render(); };
+    window.closePerson = () => { state.detailView = false; state.currentPersonId = null; render(); };
+    window.toggleLink = id => { const p = state.people.find(x => x.id === id); if (p) { p.linked = !p.linked; render(); } };
+    window.deletePerson = id => {
+      if (!confirm('Delete this person and all transactions?')) return;
+      state.people = state.people.filter(x => x.id !== id);
+      closePerson();
+    };
+    window.deletePersonTx = (pid, tid) => {
+      const p = state.people.find(x => x.id === pid);
+      if (!p) return;
+      p.tx = p.tx.filter(t => t.id !== tid);
+      render();
+    };
+    window.deleteExpense = id => {
+      state.expenses = state.expenses.filter(e => e.id !== id);
+      render();
+    };
+
+    window.openTxModal = type => {
+      state.modalType = type;
+      const isDep = type === 'deposit';
+      document.getElementById('modalContent').innerHTML = `
+        <h3>${isDep ? 'Add to Balance' : 'Spend from Balance'}</h3>
+        <div class="input-group">
+          <label>Amount</label>
+          <input class="input-field" id="txAmount" type="number" step="any" placeholder="0" inputmode="decimal">
+        </div>
+        <div class="input-group">
+          <label>Description</label>
+          <input class="input-field" id="txDesc" type="text" placeholder="${isDep ? 'e.g. Electricity bill' : 'e.g. Groceries'}">
+        </div>
+        <button class="btn ${isDep ? 'btn-green' : 'btn-red'} btn-block" onclick="submitTx()">${isDep ? 'Add' : 'Spend'}</button>
+        <button class="btn btn-outline btn-block mt-8" onclick="closeModal()">Cancel</button>
+      `;
+      document.getElementById('modalOverlay').classList.add('active');
+      document.getElementById('txAmount')?.focus();
+    };
+
+    window.submitTx = () => {
+      const amount = parseFloat(document.getElementById('txAmount').value);
+      const desc = document.getElementById('txDesc').value.trim();
+      if (!amount || amount <= 0) return alert('Enter a valid amount.');
+      const p = state.people.find(x => x.id === state.currentPersonId);
+      if (!p) return;
+      p.tx.push({ id: uid(), desc: desc || (state.modalType === 'deposit' ? 'Deposit' : 'Withdrawal'), amount, type: state.modalType, date: today() });
+      closeModal();
+      render();
+    };
+
+    window.openAddPersonModal = () => {
+      document.getElementById('modalContent').innerHTML = `
+        <h3>Add Person</h3>
+        <div class="input-group">
+          <label>Name</label>
+          <input class="input-field" id="personName" type="text" placeholder="e.g. Ahmad">
+        </div>
+        <button class="btn btn-primary btn-block" onclick="submitPerson()">Add</button>
+        <button class="btn btn-outline btn-block mt-8" onclick="closeModal()">Cancel</button>
+      `;
+      document.getElementById('modalOverlay').classList.add('active');
+      document.getElementById('personName')?.focus();
+    };
+
+    window.submitPerson = () => {
+      const name = document.getElementById('personName').value.trim();
+      if (!name) return alert('Enter a name.');
+      state.people.push({ id: uid(), name, tx: [], linked: false });
+      closeModal();
+      render();
+    };
+
+    window.selectCategory = cat => { state.selectedCategory = cat; render(); };
+
+    window.addExpense = () => {
+      if (!state.selectedCategory) return alert('Select a category first.');
+      const amount = parseFloat(document.getElementById('expenseAmount').value);
+      if (!amount || amount <= 0) return alert('Enter a valid amount.');
+      state.expenses.push({ id: uid(), category: state.selectedCategory, amount, type: 'expense', date: today() });
+      state.selectedCategory = null;
+      render();
+    };
+
+    window.addIncome = () => {
+      const amount = parseFloat(document.getElementById('incomeAmount').value);
+      if (!amount || amount <= 0) return alert('Enter a valid amount.');
+      state.expenses.push({ id: uid(), category: 'Income', amount, type: 'income', date: today() });
+      render();
+    };
+
+    window.closeModal = () => document.getElementById('modalOverlay').classList.remove('active');
+
+    document.querySelectorAll('.tab').forEach(tab => {
+      tab.addEventListener('click', () => {
+        state.detailView = false;
+        state.currentPersonId = null;
+        state.currentTab = tab.dataset.tab;
+        render();
+      });
+    });
+
+    document.getElementById('fabBtn').addEventListener('click', () => {
+      if (state.currentTab === 'people' && !state.detailView) openAddPersonModal();
+    });
+
+    document.getElementById('fpBtn').addEventListener('click', () => {
+      document.getElementById('lockScreen').classList.add('unlocked');
+      document.getElementById('app').classList.add('unlocked');
+      load();
+      render();
+    });
+
+    document.getElementById('lockBtn').addEventListener('click', () => {
+      document.getElementById('app').classList.remove('unlocked');
+      document.getElementById('lockScreen').classList.remove('unlocked');
+    });
+
+    document.getElementById('modalOverlay').addEventListener('click', e => {
+      if (e.target === e.currentTarget) closeModal();
+    });
+
+    load();
+    recalcGlobal();
+  </script>
+</body>
+</html>
