@@ -1,9 +1,14 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Financial Buddy</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0e0e1a">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
 <link href="https://fonts.googleapis.com/css2?family=Grandstander:wght@400;700;800&family=Tajawal:wght@400;700&display=swap" rel="stylesheet">
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
@@ -46,7 +51,7 @@ dialog::backdrop{background:#000a}
 </section>
 
 <div id="app" hidden>
-  <header><h1>Financial Buddy</h1><button id="balance" title="Total balance" tabindex="-1">0</button><button data-act="lock" aria-label="Lock">🔒</button></header>
+  <header><h1>Financial Buddy</h1><button data-act="lock" aria-label="Lock">🔒</button></header>
   <main id="view"></main>
   <nav>
     <button data-act="tab" data-id="people">👥 People</button>
@@ -72,6 +77,9 @@ const OLD_KEYS = ['grandmaster_finance_v1', 'grandmaster_finance'];
 const CATS = ['🍔 Food','☕ Coffee','🚕 Transport','📄 Bills','🛍️ Shopping','💊 Health','🎮 Fun','📦 Other'];
 const $ = id => document.getElementById(id);
 let data = { baseBalance: 0, people: [], expenses: [] };
+const HIDE_KEY = 'financial_buddy_hidden';
+let hidden = false;
+try { hidden = localStorage.getItem(HIDE_KEY) === '1'; } catch (e) {}
 let tab = 'people', personId = null, category = null, mode = null, canSave = true;
 
 function load() {
@@ -107,9 +115,9 @@ const person = () => data.people.find(p => p.id === personId);
 function toNumber(text) {
   const latin = text.trim()
     .replace(/[٠-٩]/g, c => c.charCodeAt(0) - 1632)
-    .replace(/[۰-۹]/g, c => c.charCodeAt(0) - 1776)
-    .replace(/[,٫]/g, '.');
-  const n = Number(latin);
+    .replace(/[۰-۹]/g, c => c.charCodeAt(0) - 1776);
+  const grouped = /^-?[1-9]\d{0,2}([,٬]\d{3})+([.٫]\d+)?$/.test(latin);
+  const n = Number((grouped ? latin.replace(/[,٬]/g, '') : latin).replace(/[,٫]/g, '.'));
   return Number.isFinite(n) ? round(n) : 0;
 }
 
@@ -128,7 +136,14 @@ function peopleView() {
     <div class="grid"><button class="plus" data-act="form" data-id="deposit">+ Add</button><button class="minus" data-act="form" data-id="withdraw">− Spend</button></div>
     <button class="main" data-act="link">${p.linked ? 'Unlink from total' : 'Link to total'}</button>
     <h2>History</h2>${rows(p.tx, 'delTx')}`;
-  return `<button class="main" data-act="form" data-id="person">+ Add person</button>` +
+  const total = data.baseBalance + data.people.filter(x => x.linked).reduce((s, x) => s + sum(x.tx), 0) + sum(data.expenses);
+  const show = n => hidden ? '••••••' : fmt(n);
+  return `<div class="item" style="text-align:center">
+    <span class="dim">Total balance</span>
+    <div class="big" dir="ltr">${show(total)}</div>
+    <p class="dim">Base balance: ${show(data.baseBalance)}</p>
+    <div class="grid"><button data-act="eye">${hidden ? '👁️ Show' : '🙈 Hide'}</button><button data-act="form" data-id="base">✏️ Edit base</button></div>
+  </div><button class="main" data-act="form" data-id="person">+ Add person</button>` +
     (data.people.map(x => `
       <button class="item row" data-act="open" data-id="${esc(x.id)}">
         <span><b dir="auto">${esc(x.name)}</b><br><span class="dim">${x.linked ? '🔗 Linked' : 'Unlinked'}</span></span>
@@ -161,8 +176,6 @@ function reportView() {
 }
 
 function render() {
-  const linked = data.people.filter(p => p.linked).reduce((s, p) => s + sum(p.tx), 0);
-  $('balance').textContent = fmt(data.baseBalance + linked + sum(data.expenses));
   $('view').innerHTML = { people: peopleView, expenses: expensesView, report: reportView }[tab]();
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.id === tab));
 }
@@ -171,10 +184,11 @@ const commit = () => { save(); render(); };
 function openForm(type) {
   mode = type;
   $('form').reset();
-  $('formTitle').textContent = { person: 'Add person', deposit: 'Add to balance', withdraw: 'Spend from balance' }[type];
+  $('formTitle').textContent = { base: 'Base balance', person: 'Add person', deposit: 'Add to balance', withdraw: 'Spend from balance' }[type];
   $('first').placeholder = type === 'person' ? 'Name' : 'Amount';
-  $('first').inputMode = type === 'person' ? 'text' : 'decimal';
-  $('second').hidden = type === 'person';
+  if (type === 'base' && !hidden) $('first').value = data.baseBalance;
+  $('first').inputMode = type === 'person' || type === 'base' ? 'text' : 'decimal';
+  $('second').hidden = type === 'person' || type === 'base';
   $('dialog').returnValue = '';
   $('dialog').showModal();
 }
@@ -186,6 +200,10 @@ $('form').addEventListener('submit', e => {
   if (mode === 'person') {
     if (!value) return alert('Enter a name.');
     data.people.push({ id: uid(), name: value, tx: [], linked: false });
+  } else if (mode === 'base') {
+    const amount = toNumber(value);
+    if (amount === 0 && !/^-?[0٠۰.,٫]+$/.test(value)) return alert('Enter a valid amount.');
+    data.baseBalance = amount;
   } else {
     const amount = toNumber(value);
     if (amount <= 0) return alert('Enter a valid amount.');
@@ -214,6 +232,7 @@ document.addEventListener('click', e => {
     case 'open': personId = id; break;
     case 'back': personId = null; break;
     case 'form': return openForm(id);
+    case 'eye': hidden = !hidden; try { localStorage.setItem(HIDE_KEY, hidden ? '1' : '0'); } catch (e) {} break;
     case 'link': person().linked = !person().linked; return commit();
     case 'delPerson': data.people = data.people.filter(p => p.id !== personId); personId = null; return commit();
     case 'delTx': person().tx = person().tx.filter(t => t.id !== id); return commit();
@@ -237,6 +256,7 @@ $('unlock').addEventListener('click', () => {
 });
 
 load();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(console.warn);
 </script>
 </body>
 </html>
